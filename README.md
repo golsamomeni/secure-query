@@ -1,85 +1,132 @@
 # SecureQuery
 
-A RAG assistant for internal documents where **access control is enforced inside the retrieval query**, so restricted text never reaches the LLM. Built for a bank-style setting: different roles, different clearance levels, different departments.
+**Ask questions about internal company documents, and only get answers from the documents you're allowed to read.**
+
+### [Live demo: securequery.onrender.com](https://securequery.onrender.com/)
+
+[![Live demo](https://img.shields.io/badge/live%20demo-securequery.onrender.com-4d6bff)](https://securequery.onrender.com/)
+
+> The demo runs on a free host that sleeps when idle, so the first load can take up to a minute.
+
+| Username | Role | Clearance | Department | Password |
+|---|---|---|---|---|
+| `alice` | Intern | Level 1 | none | `password123` |
+| `bob` | Employee | Level 2 | none | `password123` |
+| `carol` | HR | Level 3 | HR | `password123` |
+| `dave` | Compliance | Level 4 | Compliance | `password123` |
+| `root` | Admin | Level 5 | all | `password123` |
+
+**Try it in 30 seconds**
+1. Sign in as `alice` and ask *"What are the salary bands for senior engineers?"* The HR compensation document is never searched, so nothing from it appears.
+2. Sign out, sign in as `carol` (HR) and ask the same question. The compensation document is returned and cited.
+3. Sign in as `dave`. He has a higher clearance than Carol but isn't in HR, so he still can't see it.
+4. Sign in as `root` to see the Access Control matrix, Admin Analytics and the Audit Log.
+
+The live demo runs without an LLM API key, so it returns the most relevant passages with citations instead of a written answer (see [Optional LLM mode](#optional-llm-mode)).
+
+---
+
+## Why this project
+
+Retrieval-augmented generation (RAG) over internal documents has an obvious risk: the assistant can surface text the asker was never cleared to see. Many demos try to solve this by telling the LLM *"don't reveal confidential documents"*, but that is only a request, and prompts can be tricked.
+
+SecureQuery enforces permissions **in the database query that does the retrieval**. Documents a user isn't cleared for are never read, never sent to the model, and can't leak through the prompt.
+
+## How access control works
+
+- Every **document** has a minimum clearance level (1 to 5) and an optional department. No department means company-wide.
+- Every **user** has a role, a clearance level and a list of departments.
+- A document is visible only if the user's clearance is high enough **and** the document is company-wide or in one of the user's departments. Admins skip the department check.
+- The rule is part of the same SQL query that runs the vector and keyword search, not a filter applied afterwards.
+- Role and clearance are read from the database on every request, never trusted from the token, so changing someone's access takes effect immediately.
+- Search filters (department, source, date range) are added on top of the access rule, so no combination of filters can reveal a restricted document.
+- Asking for a restricted document by ID returns "not found", so its existence isn't revealed.
+- If a user's access is later reduced, old answers in their history that used now-restricted documents are hidden.
 
 ## How it works
 
 ```
-question ──> FastAPI (JWT auth) ──> load user's role + clearance from DB
-                                      │
-                 hybrid search in Postgres, WITH the ACL in the WHERE clause
-                 ├─ vector similarity (pgvector, cosine)
-                 └─ keyword match (full-text search)   ──> reciprocal rank fusion
-                                      │
-                       top chunks the user may read ──> LLM ──> answer + citations
-                                      │
-                                 audit log row
+question --> FastAPI (JWT auth) --> load the user's role + clearance
+                                       |
+              hybrid search in PostgreSQL, with the access rule in the WHERE clause
+              |- vector similarity (pgvector, cosine)
+              '- full-text keyword search            --> reciprocal rank fusion
+                                       |
+                 top passages the user may read --> answer + citations
+                                       |
+                            saved to history + audit log
 ```
 
-**Access rule:** a document is visible if `user.clearance >= doc.min_clearance` AND the document is company-wide or in one of the user's departments (admins skip the department check).
+## Features
 
-**Why it's built this way**
-- The filter is in the same SQL query as the vector search, not applied afterwards and not left to the prompt. "Please don't reveal HR docs" is a request; a `WHERE` clause is a guarantee.
-- Role and clearance are read from the database on every request, never from the JWT, so revoking access works immediately.
-- Retrieved text is treated as untrusted in the system prompt (prompt-injection hygiene), but the real protection is that restricted text is never fetched.
-- No ANN index (HNSW/IVFFlat) on purpose. ANN indexes filter after the index scan, so a strict ACL can silently drop authorized results. An exact scan with `WHERE` is correct at this size. At scale you'd use pgvector's iterative scans, or partition the table by clearance/department.
-- Runs fully offline with no API keys (hashed bag-of-words embedder + extractive answers) so tests and demos are free and deterministic. Set `OPENAI_API_KEY` for real embeddings and/or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` for generated answers. If you switch embedding providers, wipe the DB volume and re-ingest.
+- **Ask AI:** hybrid search with citations, department / date / source filters, a "focus" setting (how many passages to use), follow-up suggestions, copy, good / not-useful feedback and bookmarks.
+- **Source Library:** search and filter the documents you can read, open a document to see its indexed chunks, and upload new documents (HR, Compliance and Admin only).
+- **Department Knowledge:** documents grouped by department.
+- **Answer History:** searchable past answers with bookmarks.
+- **Access Control:** each user sees their own access; admins see a roles table and a "who can read what" matrix.
+- **Admin Analytics and Audit Log (admin only):** questions per day, response times, top documents, usage by user, and every question with the documents retrieved.
 
-## Run it
+The Slack / Notion / Google Drive / Wiki / Docs buttons filter by a "source" label stored on each document. There are no live connectors to those services.
+
+## Tech stack
+
+Python, FastAPI, SQLAlchemy, PostgreSQL with pgvector, JWT (PyJWT) and bcrypt, React (Vite), Docker Compose, pytest. Deployed on Render ([live demo](https://securequery.onrender.com/)).
+
+## Run it locally
+
+You need Docker.
 
 ```bash
-docker compose up --build        # UI on http://localhost:8080, API docs on http://localhost:8000/docs
+docker compose up --build
 ```
 
-Local dev: start Postgres with pgvector (`docker compose up db`), then
-```bash
-cd backend && pip install -r requirements.txt && uvicorn app.main:app --reload
-cd frontend && npm install && npm run dev
+Then open http://localhost:8080 (API docs at http://localhost:8000/docs). The database is created and seeded with 8 sample documents for a fictional bank and the five demo users above.
+
+Without Docker, start a PostgreSQL instance with the pgvector extension, then run `uvicorn app.main:app --reload` in `backend/` and `npm install && npm run dev` in `frontend/`.
+
+### Optional LLM mode
+
+With no API keys, SecureQuery uses a local hashed bag-of-words embedder and returns the best-matching passages. To get generated answers and semantic embeddings, set environment variables before starting:
+
+```
+OPENAI_API_KEY=...       # semantic embeddings and/or answers
+ANTHROPIC_API_KEY=...    # answers (takes priority over OpenAI for generation)
 ```
 
-**Demo accounts** (password `password123`): `alice` intern (L1), `bob` employee (L2), `carol` HR (L3), `dave` compliance (L4), `root` admin (L5).
-Try: ask "What are the salary bands for senior engineers?" as `alice`, then as `carol`. Then ask as `dave`: he has a higher clearance than Carol but is not in HR, so he still can't see it.
+If you change embedding providers, clear the database volume and re-ingest. LLM mode is optional and is not used in the live demo.
 
-## Tests and eval
+## Tests and evaluation
 
 ```bash
 cd backend
-pytest -q                 # 53 tests
-python -m eval.run_eval   # hit@k and leak rate over eval/queries.json
+pytest -q                  # 53 tests (needs PostgreSQL with pgvector; see DATABASE_URL in app/config.py)
+python -m eval.run_eval    # retrieval and access-control eval
 ```
-- Tests cross-check the SQL filter against a plain-Python rule for every user x question pair, cover upload permissions and audit access, and include a negative control (an unfiltered search *does* leak) so the leak tests can actually fail.
-- Eval on the included set: 11/11 authorized questions retrieve the right document in the top 5, 0 of 86 retrieved chunks were ones the user wasn't allowed to see.
-- CI (GitHub Actions) runs both against a real pgvector Postgres.
 
-## What's in the UI
+- The tests cross-check the SQL access rule against a plain-Python version for every user and question pair. They also cover upload permissions, document detail access, history redaction, and a negative control (an unfiltered search *does* leak) so the leak tests can actually fail.
+- The eval uses 20 hand-written questions across the five demo users. All 11 answerable questions retrieved the correct document in the top 5, and 0 of 86 retrieved chunks came from a document the user wasn't allowed to read. It is a small set over 8 short documents, so it shows the pipeline works rather than serving as a retrieval benchmark.
 
-Ask AI (source buttons, department / date / source filters, focus level, follow-ups, good/not-useful + bookmark), Source Library (search, filters, document viewer with indexed chunks, upload), Department Knowledge, Answer History (search, bookmarks, redaction if your access is later reduced), Access Control (roles table + who-can-read-what matrix), and for admins Admin Analytics and the Audit Log.
+## Project structure
 
-**About the Slack / Notion / Google Drive / Wikis / Docs buttons:** "source" is a label stored on each document, and the buttons are real filters on retrieval. There are **no live Slack, Notion or Drive connectors**. Don't describe this as an integration on a resume. Building one real connector (for example Google Drive ingestion) would be a strong extension.
-
-Filters only narrow results: they're ANDed with the access rule, so no filter combination can reveal a restricted document (there's a test for it).
+```
+backend/
+  app/          FastAPI app: auth, access rule (acl.py), retrieval, ingest, LLM, routes
+  data/         sample documents + manifest
+  eval/         retrieval + access-control eval
+  tests/        pytest suite
+frontend/       React (Vite) UI, served by nginx in Docker
+docker-compose.yml   local stack (Postgres/pgvector + API + UI)
+render.yaml          Render blueprint used for the live demo
+```
 
 ## API
 
-`POST /auth/login` · `GET /me` · `POST /query` · `GET /history` · `PATCH /history/{id}` · `GET /documents` · `GET /documents/{id}` · `POST /documents` (hr/compliance/admin; non-admins can only upload to their own department, at or below their own clearance) · `GET /audit` and `GET /analytics` (admin)
+`POST /auth/login` · `GET /me` · `POST /query` · `GET /history` · `PATCH /history/{id}` · `GET /documents` · `GET /documents/{id}` · `POST /documents` (HR, Compliance, Admin) · `GET /users`, `GET /audit` and `GET /analytics` (Admin)
 
-## Honest limitations (know these before an interview)
+## Limitations
 
-- The eval set is small and hand-written, and the corpus is 7 short documents, so hit@5 is easy to hit. It shows the pipeline works, not that retrieval is state of the art. Don't quote it as a benchmark.
-- Ragas (faithfulness / answer relevancy) is **not** included. Adding it is a good next step, but only list it on your resume once it's actually in the repo.
-- The offline embedder is lexical, not semantic. Use OpenAI embeddings to get real semantic search.
-- Not production-ready: demo credentials and seed users, no rate limiting, no refresh tokens or SSO, the JWT lives in sessionStorage, no malware scanning of uploads. Defense in depth would add Postgres row-level security.
-- Chunk-level ACL is inherited from the document. Per-paragraph permissions aren't supported.
-
-## Ideas to extend it (pick one and go deep)
-
-1. Add Ragas faithfulness + context precision to `eval/` and report before/after for hybrid vs vector-only.
-2. Add a cross-encoder reranker and measure it.
-3. Postgres row-level security as a second enforcement layer.
-4. Deploy it (Render/Railway/AWS) and put the live link on the resume.
-
-## Resume bullets (edit to match what you actually ran)
-
-- Built SecureQuery, a RAG assistant with role- and department-based document access enforced inside the pgvector retrieval query, so restricted content never reaches the LLM.
-- Implemented hybrid search (pgvector + Postgres full-text, reciprocal rank fusion) with JWT auth, audit logging, and document upload with permission checks, using Python, FastAPI, PostgreSQL, React and Docker.
-- Wrote 53 pytest tests (including a SQL-vs-reference access cross-check) and a retrieval eval showing 0 unauthorized chunks across 86 retrievals; CI via GitHub Actions.
+- Demo credentials and seed users; no rate limiting, refresh tokens or SSO; the JWT is kept in `sessionStorage`; uploads aren't scanned for malware.
+- The default embedder is lexical, not semantic. Use an embedding API key for semantic search.
+- Access is set per document. Per-paragraph permissions aren't supported.
+- There is no ANN index (HNSW/IVFFlat) on purpose: those indexes filter after the index scan, which can silently drop authorized results when the access rule is strict. An exact scan with `WHERE` is correct at this size. At scale, use pgvector's iterative scans or partition by clearance and department.
+- Possible next steps: Ragas-based answer evaluation, a cross-encoder reranker, and Postgres row-level security as a second enforcement layer.
