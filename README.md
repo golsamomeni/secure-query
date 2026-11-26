@@ -16,9 +16,6 @@
 | `dave` | Compliance | Level 4 | Compliance | `password123` |
 | `root` | Admin | Level 5 | all | `password123` |
 
-<img width="1437" height="860" alt="Screenshot 2026-11-26 at 3 47 28 PM" src="https://github.com/user-attachments/assets/c32807ff-4b8a-4a87-a4cc-32482ecbfec9" />
-<img width="1430" height="848" alt="Screenshot 2026-11-26 at 3 47 46 PM" src="https://github.com/user-attachments/assets/358b4071-9684-4e39-a588-163f023ecbef" />
-
 
 **Try it in 30 seconds**
 1. Sign in as `alice` and ask *"What are the salary bands for senior engineers?"* The HR compensation document is never searched, so nothing from it appears.
@@ -27,6 +24,22 @@
 4. Sign in as `root` to see the Access Control matrix, Admin Analytics and the Audit Log.
 
 The live demo runs without an LLM API key, so it returns the most relevant passages with citations instead of a written answer (see [Optional LLM mode](#optional-llm-mode)).
+
+## Screenshots
+
+**Intern (alice) asks about salary bands: nothing from the HR documents comes back.**
+
+<img width="1440" height="779" alt="Screenshot 2026-11-26 at 3 51 12 PM" src="https://github.com/user-attachments/assets/82b569c2-a335-4b08-8c9b-f39f18674694" />
+
+
+**HR (carol) asks the same question: the compensation document is retrieved and cited.**
+<img width="1440" height="779" alt="Screenshot 2026-11-26 at 3 51 45 PM" src="https://github.com/user-attachments/assets/d20e4d1e-f6fb-4636-aef0-f0ac7061431d" />
+
+
+**Admin view: who can read which document.**
+
+<img width="1440" height="781" alt="Screenshot 2026-11-26 at 3 52 34 PM" src="https://github.com/user-attachments/assets/de556302-a558-4b08-91fe-0d2eec40c665" />
+
 
 ---
 
