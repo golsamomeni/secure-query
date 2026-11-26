@@ -16,6 +16,10 @@
 | `dave` | Compliance | Level 4 | Compliance | `password123` |
 | `root` | Admin | Level 5 | all | `password123` |
 
+<img width="1437" height="860" alt="Screenshot 2026-11-26 at 3 47 28 PM" src="https://github.com/user-attachments/assets/c32807ff-4b8a-4a87-a4cc-32482ecbfec9" />
+<img width="1430" height="848" alt="Screenshot 2026-11-26 at 3 47 46 PM" src="https://github.com/user-attachments/assets/358b4071-9684-4e39-a588-163f023ecbef" />
+
+
 **Try it in 30 seconds**
 1. Sign in as `alice` and ask *"What are the salary bands for senior engineers?"* The HR compensation document is never searched, so nothing from it appears.
 2. Sign out, sign in as `carol` (HR) and ask the same question. The compensation document is returned and cited.
