@@ -1,0 +1,10 @@
+[
+  {"title": "Code of Conduct", "file": "code_of_conduct.md", "min_clearance": 1, "department": null, "source": "Wiki"},
+  {"title": "Remote Work Policy", "file": "remote_work.md", "min_clearance": 1, "department": null, "source": "Notion"},
+  {"title": "Company Policy Channel Digest", "file": "slack_digest.md", "min_clearance": 1, "department": null, "source": "Slack"},
+  {"title": "Employee Benefits Guide", "file": "benefits.md", "min_clearance": 2, "department": null, "source": "Google Drive"},
+  {"title": "Compensation Bands 2026", "file": "compensation.md", "min_clearance": 3, "department": "HR", "source": "Google Drive"},
+  {"title": "Performance Improvement Procedure", "file": "pip.md", "min_clearance": 3, "department": "HR", "source": "Notion"},
+  {"title": "AML Investigation Playbook", "file": "aml.md", "min_clearance": 4, "department": "Compliance", "source": "Wiki"},
+  {"title": "Project Falcon Acquisition Memo", "file": "falcon.md", "min_clearance": 5, "department": "Executive", "source": "Docs"}
+]
